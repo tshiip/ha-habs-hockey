@@ -1,6 +1,5 @@
 """Import the original YAML once, or provision a fresh listener."""
 
-from pathlib import Path
 import secrets
 from urllib.parse import urlsplit
 import voluptuous as vol
@@ -50,20 +49,15 @@ class Flow(config_entries.ConfigFlow, domain=DOMAIN):
                     or not urlsplit(url).hostname
                 ):
                     raise ValueError
-                if not url and not await self.hass.async_add_executor_job(
-                    Path(self.hass.config.path(DOMAIN, "source")).is_file
-                ):
-                    errors["base"] = "missing_source"
-                else:
-                    port = user_input["port"]
-                    return self.create(
-                        dict(
-                            public_url=f"http://{host}:{port}/{secrets.token_hex(20)}",
-                            bind="0.0.0.0",
-                            port=port,
-                            playlist_url=url,
-                        )
+                port = user_input["port"]
+                return self.create(
+                    dict(
+                        public_url=f"http://{host}:{port}/{secrets.token_hex(20)}",
+                        bind="0.0.0.0",
+                        port=port,
+                        playlist_url=url,
                     )
+                )
             except ValueError:
                 errors["base"] = "invalid_address"
         return self.async_show_form(

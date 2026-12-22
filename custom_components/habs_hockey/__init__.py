@@ -37,6 +37,9 @@ CONFIG_SCHEMA = vol.Schema(
 
 
 async def async_setup(hass, config):
+    from .manager import register
+
+    await register(hass)
     if DOMAIN in config and not hass.config_entries.async_entries(DOMAIN):
         hass.async_create_task(
             hass.config_entries.flow.async_init(

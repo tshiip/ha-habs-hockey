@@ -1,0 +1,62 @@
+"""Admin-only playlist manager. No source credentials in responses."""
+
+from pathlib import Path
+from aiohttp import web
+from homeassistant.components.http import (
+    HomeAssistantView,
+    KEY_HASS_USER,
+    StaticPathConfig,
+)
+from homeassistant.components import panel_custom
+
+
+class PlaylistView(HomeAssistantView):
+    url = "/api/habs_hockey/playlist"
+    name = "api:habs_hockey:playlist"
+    requires_auth = True
+
+    def __init__(self, hass):
+        self.hass = hass
+
+    async def post(self, request):
+        if not request[KEY_HASS_USER].is_admin:
+            raise web.HTTPForbidden
+        entry = next(iter(self.hass.config_entries.async_entries("habs_hockey")), None)
+        rt = getattr(entry, "runtime_data", None)
+        if not rt or rt.closed:
+            raise web.HTTPServiceUnavailable
+        try:
+            data = await request.json()
+            catalog = rt.engine.catalog
+            fn = catalog.apply if data.get("action") == "save" else catalog.inspect
+            return await self.hass.async_add_executor_job(lambda: self.json(fn(data)))
+        except Exception:
+            return self.json(
+                {
+                    "message": "Could not load or save this playlist. Check the source or reload the preview."
+                },
+                status_code=400,
+            )
+
+
+async def register(hass):
+    hass.http.register_view(PlaylistView(hass))
+    await hass.http.async_register_static_paths(
+        [
+            StaticPathConfig(
+                "/habs_hockey/manager.js",
+                str(Path(__file__).with_name("manager.js")),
+                False,
+            )
+        ]
+    )
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path="habs-playlists",
+        webcomponent_name="habs-playlists",
+        sidebar_title="Habs Playlists",
+        sidebar_icon="mdi:playlist-edit",
+        module_url="/habs_hockey/manager.js?v=1.1.0",
+        require_admin=True,
+        embed_iframe=False,
+    )

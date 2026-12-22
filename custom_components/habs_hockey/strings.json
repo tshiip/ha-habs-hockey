@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect your hockey playlist",
-        "description": "Enter the LAN address of Home Assistant without a port. Use a trusted network only. Leave the playlist URL empty to read /config/habs_hockey/source. Use the Get playlist action to retrieve your private TiviMate link.",
+        "description": "Enter the Home Assistant LAN address without a port. Use a trusted network. Leave the URL empty to use /config/habs_hockey/source or import a file or Xtream account later in Habs Playlists.",
         "data": {
           "host": "LAN hostname or IPv4 address",
           "port": "Published TCP port",
@@ -12,7 +12,6 @@
       }
     },
     "error": {
-      "missing_source": "Provide a playlist URL or create the local source file.",
       "invalid_address": "Check the host and HTTP or HTTPS playlist URL."
     },
     "abort": {

@@ -33,3 +33,16 @@ Supply your own short trusted recording with a complete Canadiens animation at `
 ## Limits
 
 Detection targets the TSN stacked and horizontal layouts and Sportsnet. Prime Video and other regional graphics are unverified. Channel availability does not imply detection support. A visible matching animation can trigger even if a goal is overturned. Readiness indicates recent readable frames, independently of the live event switch. Test a live game before relying on the detector. A Home Assistant restart interrupts playback. Only use streams you are authorized to access.
+
+## Habs Playlists
+
+Admins can open **Habs Playlists** in the Home Assistant sidebar after restarting with 1.1.0. No separate web app is needed. Your existing selection and TiviMate URL continue to work until you save changes.
+
+1. Open **Playlist source** to preview your original setup, a local M3U or M3U8 channel list, a remote HTTP(S) M3U URL, or an Xtream Codes server. For Xtream, use the base server URL including its port. Use only trusted sources. Files are snapshots. URL sources refresh when the proxy reloads the catalog.
+2. Start with **Hockey defaults**, **All channels**, or **Clear all**. Filter by category, search across groups and names, include or exclude matches, and edit individual display names. With a category selected and no search or selected-only filter, bulk changes apply to future feeds in that category too. Individual exceptions take precedence.
+3. Choose **Save playlist** and refresh the existing playlist in TiviMate. The calibration and optional replay entries are separate from the live channel count. Copy the private link from the panel if setting up another player. One viewer at a time.
+4. **Discard edits** reloads the saved selection. To return to the original provider and filters, preview **Original setup source** and save. A new custom source replaces the previous custom source. It does not overwrite your original configuration.
+
+The manager reads live HTTP(S) channel entries, excluding standard movie and series paths. It does not edit your provider's playlist. Selections and aliases are keyed to provider names and duplicate feed order. Review them if a provider renames or reorders feeds. Only one preview is active at a time and it expires after one hour. Avoid opening competing tabs.
+
+The saved custom source and filters live in /config/habs_hockey/playlist-manager.json with owner-only permissions. Treat the file and all backups as secrets. Use HTTPS for remote access. Keep the separate player port on a trusted LAN. Additional feeds do not add detector support for other broadcast graphics.
