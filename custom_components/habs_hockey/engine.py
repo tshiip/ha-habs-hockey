@@ -1,0 +1,424 @@
+import os, time, threading, subprocess, select, collections
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+import numpy as np
+from .detector import Banner
+from .playlist import Catalog
+
+lock = threading.RLock()
+active = None
+events = collections.deque(maxlen=40)
+
+
+def event(kind, name, **fields):
+    events.append(dict(event=kind, feed=name, **fields))
+
+
+def schedule(stream):
+    def fire():
+        with lock:
+            if active is stream and not stream.test and settings["enabled"]:
+                notify(stream.name, stream.layout)
+
+    if settings["enabled"]:
+        timer = threading.Timer(settings["trigger_ms"] / 1000, fire)
+        timer.daemon = True
+        timer.start()
+
+
+class Stream:
+    def __init__(self, name, url):
+        self.name = name
+        self.layout = None
+        self.started = time.monotonic()
+        self.last_out = self.last_frame = self.last_read = self.first_out = None
+        self.samples = collections.deque(maxlen=20)
+        self.clock = url is None
+        self.video_ms = settings["video_ms"]
+        cmd = [
+            "ffmpeg",
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-threads",
+            "2",
+            "-filter_threads",
+            "1",
+        ]
+        self.test = url in fixtures
+
+        if self.test:
+            cmd += ["-re", "-i", url]
+        elif url:
+            cmd += [
+                "-analyzeduration",
+                os.getenv("ANALYZE_US", "300000"),
+                "-probesize",
+                os.getenv("PROBE_BYTES", "524288"),
+                "-rw_timeout",
+                "12000000",
+                "-protocol_whitelist",
+                "http,https,tcp,tls,crypto",
+                "-i",
+                url,
+            ]
+        else:
+            cmd += [
+                "-re",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=s=1280x720:r=25,drawtext=fontsize=72:fontcolor=white:x=100:y=300:text='%{gmtime\\: %H\\\\\\:%M\\\\\\:%S} UTC'",
+            ]
+        cmd += ["-map", "0:v:0", "-map", "0:a?"]
+        cmd += (
+            ["-c", "copy"]
+            if url
+            else [
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-tune",
+                "zerolatency",
+                "-g",
+                "25",
+            ]
+        )
+        cmd += [
+            "-max_interleave_delta",
+            "250000",
+            "-flush_packets",
+            "1",
+            "-muxdelay",
+            "0",
+            "-f",
+            "mpegts",
+            "pipe:1",
+        ]
+        r, w = os.pipe()
+        if url:
+            cmd += [
+                "-map",
+                "0:v:0",
+                "-vf",
+                "fps=4,crop=iw*0.51:ih*0.18:0:0:exact=1,scale=288:57:flags=area",
+                "-pix_fmt",
+                "bgr24",
+                "-threads",
+                "1",
+                "-f",
+                "rawvideo",
+                f"pipe:{w}",
+            ]
+        try:
+            self.proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                pass_fds=(w,),
+                bufsize=0,
+            )
+        except Exception:
+            os.close(r)
+            raise
+        finally:
+            os.close(w)
+        self.pipe = os.fdopen(r, "rb")
+
+    def detect(self):
+        detector = Banner()
+        size = 288 * 57 * 3
+        with self.pipe:
+            while True:
+                frame = self.pipe.read(size)
+                if len(frame) != size:
+                    return
+                if active is not self:
+                    return
+                tile = np.frombuffer(frame, np.uint8).reshape(57, 288, 3)
+
+                rd, kind = detector.update(time.monotonic(), tile)
+                with lock:
+                    if active is not self:
+                        return
+                    self.last_frame = time.monotonic()
+                    self.samples.append(self.last_frame)
+                    if rd:
+                        self.last_read = self.last_frame
+                    if self.layout != detector.reader.active:
+                        self.layout = detector.reader.active
+                        event("layout", self.name, layout=self.layout)
+                    if kind == "animation":
+                        if self.test:
+                            notify(self.name, self.layout, True)
+                        else:
+                            schedule(self)
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        self.proc.stdout.close()
+
+
+def health(s, now):
+    if s is None:
+        return dict(state="Idle", playback="Idle", scanning=False, ready=False)
+    playing = s.last_out is not None and now - s.last_out < 4
+    scanning = s.last_frame is not None and now - s.last_frame < 2
+    fresh = s.last_read is not None and now - s.last_read < 5
+    preview = s.test
+    ready = bool(playing and scanning and fresh and s.layout and not preview)
+    playback = (
+        "Streaming" if playing else ("Stalled" if s.last_out is not None else "Loading")
+    )
+    if not playing:
+        state = playback
+    elif s.clock:
+        state = "Calibration clock"
+    elif not scanning:
+        state = "Waiting for frames" if not s.samples else "Scanner stalled"
+    elif preview:
+        state = "Test preview only"
+    elif ready:
+        state = "Ready for goals" if settings["enabled"] else "Ready · events off"
+    elif s.layout:
+        state = "Waiting for scoreboard"
+    else:
+        state = "Scanning for Montreal scoreboard"
+    fps = (
+        (len(s.samples) - 1) / max(0.001, s.samples[-1] - s.samples[0])
+        if scanning and len(s.samples) > 1
+        else 0
+    )
+    return dict(
+        state=state,
+        playback=playback,
+        scanning=scanning,
+        ready=ready,
+        broadcaster={
+            "stack": "TSN · stacked",
+            "wide": "TSN · horizontal",
+            "sn": "Sportsnet",
+        }.get(s.layout),
+        fps=round(fps, 1),
+        scoreboard_visible=fresh,
+        clock=s.clock,
+        startup_ms=round((s.first_out - s.started) * 1000) if s.first_out else None,
+        elapsed=round(now - s.started),
+        last_frame_ms=round((now - s.last_frame) * 1000) if s.last_frame else None,
+    )
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, data, mime="text/plain", code=200):
+        if isinstance(data, str):
+            data = data.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", mime)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        global active
+        path = urlsplit(self.path).path
+        if not path.startswith(prefix + "/"):
+            return self.reply("Missing", code=404)
+        path = path[len(prefix) :]
+        if path == "/clock.ts":
+            name, url = "Clock", None
+        elif path in tests:
+            name, url = "Test", tests[path]
+        elif path == "/hockey.m3u" or path.startswith("/live/"):
+            try:
+                items = catalog.load(path == "/hockey.m3u")
+            except RuntimeError:
+                return self.reply("Check M3U source and channel filter", code=503)
+            if path == "/hockey.m3u":
+                lines = ["#EXTM3U"]
+                for key, label, _, epg, group in items.values():
+                    lines.extend(
+                        [
+                            f'#EXTINF:-1 tvg-id="{epg}" group-title="{group}",{label}',
+                            f"{base}/live/{key}.ts",
+                        ]
+                    )
+                lines.extend(
+                    [
+                        '#EXTINF:-1 group-title="Habs Hockey",Calibration UTC',
+                        base + "/clock.ts",
+                    ]
+                )
+                if tests:
+                    lines.extend(
+                        [
+                            '#EXTINF:-1 group-title="Habs Hockey",Habs replay (test only)',
+                            base + "/test/goal.ts",
+                        ]
+                    )
+                return self.reply("\n".join(lines) + "\n", "application/x-mpegURL")
+            key = path[6:].removesuffix(".ts")
+            if key not in items:
+                return self.reply("Refresh playlist", code=404)
+            _, name, url, _, _ = items[key]
+        else:
+            return self.reply("Missing", code=404)
+        if self.command == "HEAD":
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp2t")
+            self.end_headers()
+            return
+        with lock:
+            if active:
+                active.close()
+            active = None
+            s = Stream(name, url)
+            active = s
+            event("open", name)
+            threading.Thread(target=s.detect, daemon=True).start()
+        try:
+            self.connection.settimeout(5)
+            sent = eof = False
+            pending = collections.deque()
+            queued = 0
+            while active is s:
+                now = time.monotonic()
+                if pending and pending[0][0] <= now:
+                    due, data = pending.popleft()
+                    queued -= len(data)
+                    if not sent:
+                        self.send_response(200)
+                        self.send_header("Content-Type", "video/mp2t")
+                        self.end_headers()
+                        sent = True
+                        with lock:
+                            event(
+                                "playback_started",
+                                s.name,
+                                buffer_ms=round((now - due) * 1000 + s.video_ms),
+                            )
+                    self.wfile.write(data)
+                    s.last_out = time.monotonic()
+                    if s.first_out is None:
+                        s.first_out = s.last_out
+                    continue
+                if eof and not pending:
+                    break
+                timeout = min(1, pending[0][0] - now) if pending else 1
+                ready = select.select(
+                    [self.connection] if eof else [s.proc.stdout, self.connection],
+                    [],
+                    [],
+                    timeout,
+                )[0]
+                if self.connection in ready:
+                    break
+                if s.proc.stdout not in ready:
+                    if not sent and time.monotonic() - s.started > 30:
+                        break
+                    continue
+                data = s.proc.stdout.read(65536)
+                if not data:
+                    eof = True
+                    continue
+                queued += len(data)
+                if queued > 64 * 1024 * 1024:
+                    break
+                pending.append((time.monotonic() + s.video_ms / 1000, data))
+            if not sent:
+                self.reply("Feed unavailable", code=502)
+        except (OSError, ValueError):
+            pass
+        finally:
+            with lock:
+                if active is s:
+                    s.close()
+                    active = None
+                    event("idle", name)
+
+
+def start(cfg, source, callback):
+    global settings, catalog, base, prefix, notify, tests, fixtures
+    notify = callback
+    settings = dict(
+        video_ms=cfg["video_ms"], trigger_ms=cfg["trigger_ms"], enabled=cfg["enabled"]
+    )
+    catalog = Catalog(source, cfg.get("playlist_url"))
+    base = cfg["public_url"].rstrip("/")
+    prefix = urlsplit(base).path
+    tests = {
+        "/test/" + key + ".ts": str(source.parent / (key + ".mp4"))
+        for key in ("goal",)
+        if (source.parent / (key + ".mp4")).is_file()
+    }
+    fixtures = set(tests.values())
+    server = ThreadingHTTPServer((cfg["bind"], cfg["port"]), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def stop(server):
+    global active
+    server.shutdown()
+    with lock:
+        old = active
+        active = None
+    if old:
+        old.close()
+    server.server_close()
+
+
+def replay(path):
+    """Scan a bounded local clip without taking the live viewer's slot."""
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    raw = subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-threads",
+            "2",
+            "-filter_threads",
+            "1",
+            "-protocol_whitelist",
+            "file",
+            "-i",
+            str(path),
+            "-t",
+            "60",
+            "-an",
+            "-vf",
+            "fps=4,crop=iw*0.51:ih*0.18:0:0:exact=1,scale=288:57:flags=area",
+            "-pix_fmt",
+            "bgr24",
+            "-threads",
+            "1",
+            "-f",
+            "rawvideo",
+            "pipe:1",
+        ],
+        capture_output=True,
+        timeout=90,
+        check=True,
+    ).stdout
+    reader = Banner()
+    for i, tile in enumerate(np.frombuffer(raw, np.uint8).reshape(-1, 57, 288, 3)):
+        if reader.update(100 + i / 4, tile)[1] == "animation":
+            return reader.reader.active
+    return None

@@ -1,0 +1,35 @@
+# Habs Hockey for Home Assistant
+
+A single-viewer IPTV relay and Montreal Canadiens scoreboard animation detector. Home Assistant serves the playlist, buffers the audio and video together and emits local goal events. No separate proxy container is required. This is an independent community project.
+
+## Installation
+
+Use Home Assistant 2026.11 or later with FFmpeg and NumPy. Tested in the official Home Assistant Container 2026.11.2. Restrict TCP port 18877 to a trusted LAN and publish it to the same container port. Do not forward it to the internet.
+
+1. Open **Settings → Marketplace → Add from link**. Connect GitHub if prompted. Enter `https://github.com/tshiip/ha-habs-hockey` and choose Integration if asked. Download the release and restart Home Assistant.
+2. For a new installation, open **Settings → Devices & services → Add integration → Habs Hockey**. Enter the server's LAN hostname or IPv4 address, the published port and a trusted HTTP(S) M3U URL. Alternatively put the raw M3U or its URL in `/config/habs_hockey/source` and leave the URL field blank.
+3. Run **Habs Hockey → Get playlist** in Developer Tools → Actions as an administrator. Add the returned private URL to TiviMate. The link acts as a password. The stream listener uses plain HTTP outside Home Assistant authentication. Anyone with this link and network access can play or interrupt the stream. Keep backups private.
+4. Open the Habs Hockey device to see channel, broadcaster, scan rate and readiness. The live event switch defaults to off. Use the device controls or integration settings to save video and event delays in milliseconds. Video delay takes effect on the next tune.
+
+### Upgrading from the YAML prototype
+
+Back up Home Assistant first. Install the new integration over the old custom component and restart. Keep the YAML block through the first successful startup. It imports once, retaining your playlist URL, port, source file and delays. Check the device before removing the old YAML block. Until removed, deleting the config entry can cause it to be reimported after a restart. The existing TiviMate URL still works. A separate proxy can stay available on its own port.
+
+## Goal automation
+
+In the existing celebration automation choose **Add trigger → Event** and enter `habs_hockey_goal`. Keep the Zigbee and webhook triggers. If using YAML, append this item to the existing triggers list.
+
+```yaml
+- trigger: event
+  event_type: habs_hockey_goal
+```
+
+The event includes channel and layout. The event entity also records the last live goal. Use one trigger method to avoid duplicates. If the automation branches by trigger ID, assign the same ID as its existing goal trigger. Enable live events when ready. Avoid watching the same game through two active detectors.
+
+## Recorded test
+
+Supply your own short trusted recording with a complete Canadiens animation at `/config/habs_hockey/goal.mp4`. Press **Test recorded goal** on the device. This scans the first 60 seconds independently, even with live events off. Check **Replay result**. A match emits only `habs_hockey_test_goal`. It does not measure TV timing. For real-time playback, restart after adding the file and refresh the playlist to show the test channel. That channel also emits only test events and replaces any current stream.
+
+## Limits
+
+Detection targets the TSN stacked and horizontal layouts and Sportsnet. Prime Video and other regional graphics are unverified. Channel availability does not imply detection support. A visible matching animation can trigger even if a goal is overturned. Readiness indicates recent readable frames, independently of the live event switch. Test a live game before relying on the detector. A Home Assistant restart interrupts playback. Only use streams you are authorized to access.

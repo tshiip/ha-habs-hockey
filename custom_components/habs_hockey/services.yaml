@@ -1,0 +1,25 @@
+configure:
+  name: Configure goal detection
+  description: Save playback and event settings.
+  fields:
+    enabled:
+      name: Emit goal events
+      selector:
+        boolean:
+    video_ms:
+      name: Playback delay on next channel load
+      selector:
+        number:
+          min: 0
+          max: 5000
+          unit_of_measurement: ms
+    trigger_ms:
+      name: Goal event delay
+      selector:
+        number:
+          min: 0
+          max: 5000
+          unit_of_measurement: ms
+get_playlist:
+  name: Get playlist
+  description: Return the private TiviMate playlist URL. Keep this link secret.

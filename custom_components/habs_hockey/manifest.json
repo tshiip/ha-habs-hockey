@@ -1,0 +1,13 @@
+{
+  "domain": "habs_hockey",
+  "name": "Habs Hockey",
+  "codeowners": ["@tshiip"],
+  "config_flow": true,
+  "documentation": "https://github.com/tshiip/ha-habs-hockey",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/tshiip/ha-habs-hockey/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}

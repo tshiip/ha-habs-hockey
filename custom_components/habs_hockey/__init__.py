@@ -1,0 +1,170 @@
+"""Home Assistant runtime for the Habs stream and detector."""
+
+from datetime import timedelta
+from pathlib import Path
+import time
+import voluptuous as vol
+from homeassistant.core import callback, SupportsResponse
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.exceptions import HomeAssistantError, ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+DOMAIN = "habs_hockey"
+PLATFORMS = ["sensor", "binary_sensor", "switch", "number", "button", "event"]
+DEFAULTS = dict(enabled=False, video_ms=1000, trigger_ms=0)
+delay = vol.All(vol.Coerce(int), vol.Range(min=0, max=5000))
+FIELDS = {
+    vol.Optional("enabled"): cv.boolean,
+    vol.Optional("video_ms"): delay,
+    vol.Optional("trigger_ms"): delay,
+}
+CONFIG_SCHEMA = vol.Schema(
+    {
+        vol.Optional(DOMAIN): vol.Schema(
+            {
+                vol.Required("public_url"): cv.url,
+                vol.Optional("bind", default="127.0.0.1"): cv.string,
+                vol.Optional("port", default=18877): cv.port,
+                **FIELDS,
+            }
+        )
+    },
+    extra=vol.ALLOW_EXTRA,
+)
+
+
+async def async_setup(hass, config):
+    if DOMAIN in config and not hass.config_entries.async_entries(DOMAIN):
+        hass.async_create_task(
+            hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": "import"}, data=config[DOMAIN]
+            )
+        )
+    return True
+
+
+class Runtime:
+    def __init__(self, hass, entry, engine):
+        self.hass = hass
+        self.entry = entry
+        self.engine = engine
+        self.closed = False
+        self.result = "Not run"
+        self.status = {}
+        self.path = Path(hass.config.path(DOMAIN, "goal.mp4"))
+
+    @callback
+    def refresh(self, _=None):
+        if self.closed:
+            return
+        s = self.engine.active
+        data = self.engine.health(s, time.monotonic())
+        data.pop("elapsed", None)
+        data.pop("last_frame_ms", None)
+        data.update(channel=s.name if s else None, **self.engine.settings)
+        self.status = data
+        async_dispatcher_send(self.hass, DOMAIN)
+
+    @callback
+    def configure(self, values):
+        self.engine.settings.update(values)
+        self.hass.config_entries.async_update_entry(
+            self.entry, options=dict(self.engine.settings)
+        )
+        self.refresh()
+
+    @callback
+    def goal(self, name, layout, test=False):
+        if self.closed:
+            return
+        payload = {"channel": name, "layout": layout}
+        if test:
+            self.result = "Goal detected"
+            self.hass.bus.async_fire("habs_hockey_test_goal", payload)
+            self.refresh()
+        elif self.engine.settings["enabled"]:
+            self.hass.bus.async_fire("habs_hockey_goal", payload)
+            async_dispatcher_send(self.hass, DOMAIN + "_live", payload)
+
+    async def replay(self):
+        if self.result == "Running":
+            raise HomeAssistantError("Replay already running")
+        self.result = "Running"
+        self.refresh()
+        try:
+            layout = await self.hass.async_add_executor_job(
+                self.engine.replay, self.path
+            )
+            if layout:
+                self.goal("Recorded test", layout, True)
+            else:
+                self.result = "No goal detected"
+        except Exception as exc:
+            self.result = "Test failed"
+            raise HomeAssistantError(
+                "Check /config/habs_hockey/goal.mp4 and FFmpeg"
+            ) from exc
+        finally:
+            self.refresh()
+
+    async def close(self, _=None):
+        if self.closed:
+            return
+        self.closed = True
+        self.cancel()
+        self.engine.settings["enabled"] = False
+        await self.hass.async_add_executor_job(self.engine.stop, self.server)
+
+
+async def async_setup_entry(hass, entry):
+    def load():
+        from . import engine
+
+        return engine
+
+    engine = await hass.async_add_executor_job(load)
+    rt = Runtime(hass, entry, engine)
+    entry.runtime_data = rt
+    cfg = {**DEFAULTS, **entry.data, **entry.options}
+    try:
+        rt.server = await hass.async_add_executor_job(
+            engine.start,
+            cfg,
+            rt.path.parent / "source",
+            lambda *a: hass.loop.call_soon_threadsafe(rt.goal, *a),
+        )
+    except OSError as exc:
+        raise ConfigEntryNotReady("Check Habs Hockey listener port") from exc
+    rt.cancel = async_track_time_interval(hass, rt.refresh, timedelta(seconds=1))
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, rt.close)
+    )
+    rt.refresh()
+
+    @callback
+    def configure(call):
+        rt.configure(call.data)
+
+    async def playlist(call):
+        return {"url": engine.base + "/hockey.m3u"}
+
+    async_register_admin_service(
+        hass, DOMAIN, "configure", configure, schema=vol.Schema(FIELDS)
+    )
+    async_register_admin_service(
+        hass, DOMAIN, "get_playlist", playlist, supports_response=SupportsResponse.ONLY
+    )
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    return True
+
+
+async def async_unload_entry(hass, entry):
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    await entry.runtime_data.close()
+    for service in ("configure", "get_playlist"):
+        hass.services.async_remove(DOMAIN, service)
+    return True
