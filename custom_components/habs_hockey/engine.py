@@ -4,6 +4,13 @@ from urllib.parse import urlsplit
 import numpy as np
 from .detector import Banner
 from .playlist import Catalog
+from .output import origin, route
+
+
+def playlist_url():
+    alias = output_alias
+    return origin(base) + alias[0] if alias else base + "/hockey.m3u"
+
 
 lock = threading.RLock()
 active = None
@@ -236,9 +243,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         global active
         path = urlsplit(self.path).path
-        if not path.startswith(prefix + "/"):
+        path, stream_prefix = route(path, prefix, output_alias)
+        if path is None:
             return self.reply("Missing", code=404)
-        path = path[len(prefix) :]
+        stream_base = origin(base) + stream_prefix
         if path == "/clock.ts":
             name, url = "Clock", None
         elif path in tests:
@@ -254,20 +262,20 @@ class Handler(BaseHTTPRequestHandler):
                     lines.extend(
                         [
                             f'#EXTINF:-1 tvg-id="{epg}" group-title="{group}",{label}',
-                            f"{base}/live/{key}.ts",
+                            f"{stream_base}/live/{key}.ts",
                         ]
                     )
                 lines.extend(
                     [
                         '#EXTINF:-1 group-title="Habs Hockey",Calibration UTC',
-                        base + "/clock.ts",
+                        stream_base + "/clock.ts",
                     ]
                 )
                 if tests:
                     lines.extend(
                         [
                             '#EXTINF:-1 group-title="Habs Hockey",Habs replay (test only)',
-                            base + "/test/goal.ts",
+                            stream_base + "/test/goal.ts",
                         ]
                     )
                 return self.reply("\n".join(lines) + "\n", "application/x-mpegURL")
@@ -352,7 +360,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def start(cfg, source, callback):
-    global settings, catalog, base, prefix, notify, tests, fixtures
+    global settings, catalog, base, prefix, notify, tests, fixtures, output_alias
+    output_alias = cfg.get("output_alias")
     notify = callback
     settings = dict(
         video_ms=cfg["video_ms"], trigger_ms=cfg["trigger_ms"], enabled=cfg["enabled"]

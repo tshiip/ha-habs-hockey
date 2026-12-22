@@ -1,6 +1,7 @@
 """Admin-only playlist manager. No source credentials in responses."""
 
 from pathlib import Path
+from .output import make_alias, origin
 from aiohttp import web
 from homeassistant.components.http import (
     HomeAssistantView,
@@ -27,6 +28,28 @@ class PlaylistView(HomeAssistantView):
             raise web.HTTPServiceUnavailable
         try:
             data = await request.json()
+            if data.get("action") in ("output", "set_output"):
+                engine = rt.engine
+                if data["action"] == "set_output":
+                    try:
+                        new = make_alias(data["path"], engine.base)
+                    except (ValueError, KeyError):
+                        return self.json(
+                            {"message": "Invalid output path."}, status_code=400
+                        )
+                    if (new and new[0]) != (
+                        engine.output_alias and engine.output_alias[0]
+                    ):
+                        self.hass.config_entries.async_update_entry(
+                            entry, data={**entry.data, "output_alias": new}
+                        )
+                        engine.output_alias = new
+                return self.json(
+                    {
+                        "origin": origin(engine.base),
+                        "path": engine.output_alias[0] if engine.output_alias else "",
+                    }
+                )
             catalog = rt.engine.catalog
             fn = catalog.apply if data.get("action") == "save" else catalog.inspect
             return await self.hass.async_add_executor_job(lambda: self.json(fn(data)))
@@ -56,7 +79,7 @@ async def register(hass):
         webcomponent_name="habs-playlists",
         sidebar_title="Habs Playlists",
         sidebar_icon="mdi:playlist-edit",
-        module_url="/habs_hockey/manager.js?v=1.1.0",
+        module_url="/habs_hockey/manager.js?v=1.2.0",
         require_admin=True,
         embed_iframe=False,
     )

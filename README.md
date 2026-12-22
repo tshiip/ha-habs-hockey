@@ -46,3 +46,9 @@ Admins can open **Habs Playlists** in the Home Assistant sidebar after restartin
 The manager reads live HTTP(S) channel entries, excluding standard movie and series paths. It does not edit your provider's playlist. Selections and aliases are keyed to provider names and duplicate feed order. Review them if a provider renames or reorders feeds. Only one preview is active at a time and it expires after one hour. Avoid opening competing tabs.
 
 The saved custom source and filters live in /config/habs_hockey/playlist-manager.json with owner-only permissions. Treat the file and all backups as secrets. Use HTTPS for remote access. Keep the separate player port on a trusted LAN. Additional feeds do not add detector support for other broadcast graphics.
+
+### Custom output address
+
+Open **Habs Playlists → Output M3U URL**. Enter a name or nested path such as `living-room/my-private-name.m3u`, or generate a random path. The host and published port stay fixed. Save URL makes this the link returned by Copy TiviMate link and Get playlist. The original link continues to work. Use original followed by Save URL disables the custom address. Changing or disabling the custom address retires the previous custom channel links. Update the player's playlist address and refresh it after a change.
+
+Treat the address as a password. A short or predictable name makes the playlist easier to guess. Use Generate on a trusted network. Only one custom address can be active at a time.

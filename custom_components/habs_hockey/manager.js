@@ -33,6 +33,16 @@ class HabsPlaylists extends HTMLElement {
     <input hidden type="password" autocomplete="new-password" id="password" placeholder="Password" aria-label="Password">
     <button id="load">Preview source</button></div>
     <div class="muted">One active playlist. Saving a new source replaces the last custom selection. The original setup source stays available. Use trusted sources only. Credentials are stored locally with your Home Assistant configuration.</div></details>
+    <details id="output" style="margin-top:12px"><summary>Output M3U URL</summary>
+    <p class="muted">Choose a path on this server. Anyone who guesses the link can access your channels. Use a long, unique name and keep it on your trusted network.</p>
+    <form id="outputForm" class="bar" inert>
+    <input id="alias" class="grow" maxlength="240" autocomplete="off" placeholder="my-private-name.m3u" aria-label="Custom playlist path">
+    <button id="generate" type="button">Generate</button>
+    <button id="reset" type="button">Use original</button>
+    <button class="primary" id="setUrl" type="submit">Save URL</button></form>
+    <div id="previewUrl" style="overflow-wrap:anywhere"></div>
+    <p class="muted">The original private link always works. Changing or removing a custom link retires its previous stream links. Update TiviMate if using a custom URL.</p>
+    <div id="outputStatus" role="status"></div></details>
     <input hidden readonly id="link" aria-label="Private TiviMate link">
     <div id="msg" role="status"></div>
     <div id="editor" hidden><section>
@@ -49,6 +59,19 @@ class HabsPlaylists extends HTMLElement {
     $('load').onclick=()=>this.preview($('kind').value);
     $('undo').onclick=()=>this.preview('current');
     $('save').onclick=()=>this.save();
+    $('output').ontoggle=()=>{if($('output').open&&!this.output)this.outputRequest('output')};
+    $('alias').oninput=()=>this.previewUrl();
+    $('generate').onclick=()=>{
+      const bytes=crypto.getRandomValues(new Uint8Array(16));
+      $('alias').value='habs-'+Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('')+'.m3u';
+      this.previewUrl();
+    };
+    $('reset').onclick=()=>{ $('alias').value='';this.previewUrl() };
+    $('outputForm').onsubmit=e=>{
+      e.preventDefault();
+      if(this.output?.path&&!confirm('Replace the current custom URL? Players using it will need the new link.'))return;
+      this.outputRequest('set_output');
+    };
     $('copy').onclick=async()=>{
       try {
         const r=await this.ha.callWS({type:'call_service',domain:'habs_hockey',service:'get_playlist',return_response:true});
@@ -72,6 +95,27 @@ class HabsPlaylists extends HTMLElement {
     $('prev').onclick=()=>this.render(this.page-1);
     $('next').onclick=()=>this.render(this.page+1);
     this.preview('current');
+  }
+  previewUrl(){
+    if(!this.output)return;
+    const input=this.el('alias').value.trim(),base=this.output.origin;
+    let path=input.startsWith(base+'/')?input.slice(base.length):input;
+    if(path&&!path.startsWith('/'))path='/'+path;
+    if(path&&!/\.m3u8?$/i.test(path))path+='.m3u';
+    this.el('previewUrl').textContent=path?'Preview · '+base+path:'Original private URL · Use Copy TiviMate link to retrieve it.';
+    this.el('outputStatus').textContent='';
+    this.el('setUrl').disabled=path===this.output.path;
+  }
+  async outputRequest(action){
+    const form=this.el('outputForm'),status=this.el('outputStatus');
+    form.inert=true;
+    try{
+      this.output=await this.ha.callApi('POST','habs_hockey/playlist',{action,path:this.el('alias').value});
+      this.el('alias').value=this.output.path;
+      this.previewUrl();
+      if(action==='set_output')status.textContent='Saved. Copy TiviMate link now uses this address.';
+    }catch{status.textContent='Check the server address and path. Use letters, numbers, underscores, slashes and hyphens. Leave blank to restore the original.'}
+    finally{form.inert=false}
   }
   msg(s){this.el('msg').textContent=s}
   busy(b){for(const id of ['editor','source'])this.el(id).inert=b}

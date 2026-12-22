@@ -152,7 +152,7 @@ async def async_setup_entry(hass, entry):
         rt.configure(call.data)
 
     async def playlist(call):
-        return {"url": engine.base + "/hockey.m3u"}
+        return {"url": engine.playlist_url()}
 
     async_register_admin_service(
         hass, DOMAIN, "configure", configure, schema=vol.Schema(FIELDS)
