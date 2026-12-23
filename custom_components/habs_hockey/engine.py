@@ -3,7 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 import numpy as np
 from .detector import Banner
-from . import game_clock
+from . import calibration, game_clock
 from .playlist import Catalog
 from .output import origin, route
 
@@ -73,11 +73,8 @@ class Stream:
             ]
         else:
             cmd += [
-                "-re",
-                "-f",
-                "lavfi",
-                "-i",
-                "color=s=1280x720:r=25,drawtext=fontsize=72:fontcolor=white:x=100:y=300:text='%{gmtime\\: %H\\\\\\:%M\\\\\\:%S} UTC'",
+                "-f", "rawvideo", "-pixel_format", "gray",
+                "-video_size", "640x360", "-framerate", "10", "-i", "pipe:0",
             ]
         cmd += ["-map", "0:v:0", "-map", "0:a?"]
         cmd += (
@@ -91,7 +88,7 @@ class Stream:
                 "-tune",
                 "zerolatency",
                 "-g",
-                "25",
+                "10", "-pix_fmt", "yuv420p", "-muxrate", "1500k",
             ]
         )
         cmd += [
@@ -123,6 +120,7 @@ class Stream:
         try:
             self.proc = subprocess.Popen(
                 cmd,
+                stdin=subprocess.PIPE if self.clock else None,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 pass_fds=(w,),
@@ -134,6 +132,9 @@ class Stream:
         finally:
             os.close(w)
         self.pipe = os.fdopen(r, "rb")
+        if self.clock:
+            self.pipe.close()
+            threading.Thread(target=calibration.feed, args=(self.proc,), daemon=True).start()
 
     def detect(self):
         detector = Banner()
@@ -261,6 +262,12 @@ class Handler(BaseHTTPRequestHandler):
         if path is None:
             return self.reply("Missing", code=404)
         stream_base = origin(base) + stream_prefix
+        if path == "/calibration.m3u":
+            return self.reply(
+                '#EXTM3U\n#EXTINF:-1 group-title="Habs Hockey",Calibration UTC\n'
+                + stream_base + "/clock.ts\n",
+                "audio/x-mpegurl",
+            )
         if path == "/clock.ts":
             name, url = "Clock", None
         elif path in tests:
@@ -311,7 +318,8 @@ class Handler(BaseHTTPRequestHandler):
             s = Stream(name, url)
             active = s
             event("open", name)
-            threading.Thread(target=s.detect, daemon=True).start()
+            if not s.clock:
+                threading.Thread(target=s.detect, daemon=True).start()
         try:
             self.connection.settimeout(5)
             sent = eof = False

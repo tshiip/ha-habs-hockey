@@ -73,3 +73,11 @@ trigger delay as the allowance. After the proxy sees the target, it remains tapp
 Trigger delay persists across channels and restarts. Adjust it manually
 for the next goal or re-sync after buffering. The video delay is already
 included in the observed gap. No clock reading is required to detect goals.
+
+### Calibration UTC
+The main playlist includes Calibration UTC under Habs Hockey. For a separate
+clock-only playlist, replace the final .m3u or .m3u8 with -clock.m3u in your
+playlist URL. This also works with a custom output address. It does not load
+the IPTV source. Opening the clock channel replaces the current stream.
+Compare the TV time with a synchronized UTC clock to estimate local playback
+delay. The generated feed has different encoding and buffering from live IPTV.

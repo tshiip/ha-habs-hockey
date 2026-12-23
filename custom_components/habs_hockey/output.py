@@ -33,10 +33,14 @@ def make_alias(value, base):
 
 def route(path, prefix, alias):
     if alias:
+        if path == alias[0].rsplit(".", 1)[0] + "-clock.m3u":
+            return "/calibration.m3u", alias[1]
         if path == alias[0]:
             return "/hockey.m3u", alias[1]
         if path.startswith(alias[1] + "/") and path != alias[1] + "/hockey.m3u":
             return path[len(alias[1]) :], alias[1]
+    if path == prefix + "/hockey-clock.m3u":
+        return "/calibration.m3u", prefix
     if path.startswith(prefix + "/"):
         return path[len(prefix) :], prefix
     return None, None
