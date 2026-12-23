@@ -12,14 +12,17 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
+from .timing import MAX_TRIGGER_MS, TAP_WINDOW
+
 DOMAIN = "habs_hockey"
 PLATFORMS = ["sensor", "binary_sensor", "switch", "number", "button", "event"]
 DEFAULTS = dict(allowance_ms=2000, enabled=False, video_ms=1000, trigger_ms=0)
 delay = vol.All(vol.Coerce(int), vol.Range(min=0, max=5000))
+trigger_delay = vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_TRIGGER_MS))
 FIELDS = {
     vol.Optional("enabled"): cv.boolean,
     vol.Optional("video_ms"): delay,
-    vol.Optional("trigger_ms"): delay,
+    vol.Optional("trigger_ms"): trigger_delay,
 }
 CONFIG_SCHEMA = vol.Schema(
     {
@@ -74,17 +77,19 @@ class Runtime:
         self.status = data
         self.clock_data = {}
         self.target_key = None
-        if s and s.sync and data["ready"]:
+        if s and s.sync and data["scanning"] and data["playback"] == "Streaming":
             seen, target, crossed, history = s.sync
             now = time.monotonic()
-            if history and now-seen <= 1.25:
-                display = self.engine.game_clock.display
+            display = self.engine.game_clock.display
+            pending = crossed is not None and 0 <= now-crossed <= TAP_WINDOW
+            fresh = data["ready"] and history and now-seen <= 1.25
+            if target is not None and (pending or fresh):
+                self.target_key = (s.started, target)
+                self.clock_data["target"] = display(target)
+            if fresh:
                 delay = (data["trigger_ms"] + data["allowance_ms"]) / 1000
                 adjusted = next((v for t,v in reversed(history) if t <= now-delay), None)
-                self.clock_data = dict(seconds=history[-1][1], proxy=display(history[-1][1]), adjusted=display(adjusted),
-                                       target=display(target))
-                if target is not None:
-                    self.target_key = (s.started, target)
+                self.clock_data.update(seconds=history[-1][1], proxy=display(history[-1][1]), adjusted=display(adjusted))
         self.clock_data["last_sync"] = self.last_sync
         async_dispatcher_send(self.hass, DOMAIN)
 

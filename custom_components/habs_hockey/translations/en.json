@@ -26,7 +26,7 @@
         "data": {
           "enabled": "Live goal events",
           "video_ms": "Video delay (0\u20135000 ms)",
-          "trigger_ms": "Trigger delay (0\u20135000 ms)"
+          "trigger_ms": "Trigger delay (0\u201330000 ms)"
         }
       }
     }

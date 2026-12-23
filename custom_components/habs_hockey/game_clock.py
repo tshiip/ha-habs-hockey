@@ -1,5 +1,6 @@
 """Read the broadcast countdown independently of goal detection."""
 from collections import deque
+from .timing import TAP_WINDOW
 from pathlib import Path
 import numpy as np
 
@@ -60,6 +61,14 @@ class GameClock:
         self.previous = None
 
     def update(self, now, value):
+        # Once observed, the TV can still be approaching this timestamp
+        # while the upstream broadcast has already cut away or stopped.
+        target, crossed = self.target, self.crossed
+        self._read(now, value)
+        if crossed is not None and now-crossed <= TAP_WINDOW:
+            self.target, self.crossed = target, crossed
+
+    def _read(self, now, value):
         if now-self.seen > 1.25:
             self.target = self.crossed = self.value = None
             self.steps = 0
@@ -84,7 +93,7 @@ class GameClock:
         if now-self.changed > 1.8:
             self.steps = 0
             self.target = self.crossed = None
-        if self.crossed is not None and now-self.crossed > 8:
+        if self.crossed is not None and now-self.crossed > TAP_WINDOW:
             self.target = self.crossed = None
         if self.steps >= 2 and self.target is None and value >= 75:
             self.target = value-7

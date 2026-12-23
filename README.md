@@ -69,7 +69,7 @@ time since the proxy saw the target, including your reaction time. It
 sets trigger delay to the gap minus the allowance (initial estimate 2000 ms
 for broadcast animation and speaker startup), with a floor of zero. If a
 previous celebration was perfectly timed, use its measured gap minus its
-trigger delay as the allowance. Values above 5000 ms are rejected.
+trigger delay as the allowance. After the proxy sees the target, it remains tappable for 35 seconds even if play stops. Values above 30000 ms are rejected.
 Trigger delay persists across channels and restarts. Adjust it manually
 for the next goal or re-sync after buffering. The video delay is already
 included in the observed gap. No clock reading is required to detect goals.

@@ -6,7 +6,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.helpers import selector
 from homeassistant.core import callback
-from . import DOMAIN, DEFAULTS, delay
+from . import DOMAIN, DEFAULTS, delay, trigger_delay
 
 
 class Flow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -99,7 +99,7 @@ class Options(config_entries.OptionsFlow):
                 {
                     vol.Required("enabled", default=cfg["enabled"]): bool,
                     vol.Required("video_ms", default=cfg["video_ms"]): delay,
-                    vol.Required("trigger_ms", default=cfg["trigger_ms"]): delay,
+                    vol.Required("trigger_ms", default=cfg["trigger_ms"]): trigger_delay,
                 }
             ),
         )
