@@ -110,7 +110,7 @@ class Runtime:
         self.refresh()
 
     @callback
-    def goal(self, name, layout, test=False):
+    def goal(self, name, layout, test=False, *, tv=False):
         if self.closed:
             return
         payload = {"channel": name, "layout": layout}
@@ -118,7 +118,7 @@ class Runtime:
             self.result = "Goal detected"
             self.hass.bus.async_fire("habs_hockey_test_goal", payload)
             self.refresh()
-        elif self.engine.settings["enabled"]:
+        elif self.engine.settings["enabled"] and tv == self.tv.selected:
             self.hass.bus.async_fire("habs_hockey_goal", payload)
             async_dispatcher_send(self.hass, DOMAIN + "_live", payload)
 
@@ -147,6 +147,7 @@ class Runtime:
         if self.closed:
             return
         self.closed = True
+        self.tv.close()
         self.cancel()
         self.engine.settings["enabled"] = False
         await self.hass.async_add_executor_job(self.engine.stop, self.server)
@@ -171,6 +172,10 @@ async def async_setup_entry(hass, entry):
         )
     except OSError as exc:
         raise ConfigEntryNotReady("Check Habs Hockey listener port") from exc
+    from .goalsync import GoalSync
+
+    rt.tv = GoalSync(rt)
+    rt.tv.register(entry.data.get("tv_webhook"))
     rt.cancel = async_track_time_interval(hass, rt.refresh, timedelta(seconds=1))
     entry.async_on_unload(
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, rt.close)
@@ -190,6 +195,11 @@ async def async_setup_entry(hass, entry):
     async_register_admin_service(
         hass, DOMAIN, "get_playlist", playlist, supports_response=SupportsResponse.ONLY
     )
+    async_register_admin_service(
+        hass, DOMAIN, "link_goalsync_tv", rt.tv.link,
+        schema=vol.Schema({vol.Optional("rotate", default=False): cv.boolean}),
+        supports_response=SupportsResponse.ONLY,
+    )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
@@ -198,6 +208,6 @@ async def async_unload_entry(hass, entry):
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
     await entry.runtime_data.close()
-    for service in ("configure", "get_playlist"):
+    for service in ("configure", "get_playlist", "link_goalsync_tv"):
         hass.services.async_remove(DOMAIN, service)
     return True

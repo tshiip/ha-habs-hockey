@@ -23,3 +23,12 @@ configure:
 get_playlist:
   name: Get playlist
   description: Return the private TiviMate playlist URL. Keep this link secret.
+link_goalsync_tv:
+  name: Link GoalSync TV
+  description: Return the private local webhook URL for the TV. Keep this link secret.
+  fields:
+    rotate:
+      name: Replace existing link
+      description: Immediately invalidate the old link. You will need to link the TV again.
+      selector:
+        boolean:

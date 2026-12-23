@@ -14,5 +14,20 @@ class Enable(HockeyEntity, SwitchEntity):
         self.rt.configure({"enabled": False})
 
 
+class TvSource(HockeyEntity, SwitchEntity):
+    @property
+    def is_on(self):
+        return self.rt.tv.selected
+
+    async def async_turn_on(self, **kwargs):
+        self.rt.tv.select(True)
+
+    async def async_turn_off(self, **kwargs):
+        self.rt.tv.select(False)
+
+
 async def async_setup_entry(hass, entry, add):
-    add([Enable(entry, "enabled", "Live goal events")])
+    add([
+        Enable(entry, "enabled", "Live goal events"),
+        TvSource(entry, "tv_source", "Use GoalSync TV instead of IPTV"),
+    ])
