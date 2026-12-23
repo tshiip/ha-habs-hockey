@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 import numpy as np
 from .detector import Banner
+from .live_frames import LiveFrames
 from . import calibration, game_clock
 from .playlist import Catalog
 from .output import origin, route
@@ -56,6 +57,7 @@ class Stream:
             "1",
         ]
         self.test = url in fixtures
+        self.live_frames = None if self.clock or self.test else LiveFrames()
 
         if self.test:
             cmd += ["-re", "-i", url]
@@ -346,6 +348,8 @@ class Handler(BaseHTTPRequestHandler):
                     s.last_out = time.monotonic()
                     if s.timing:
                         s.timing.written(data, s.last_out)
+                    elif s.live_frames:
+                        s.live_frames.written(data)
                     if s.first_out is None:
                         s.first_out = s.last_out
                     continue

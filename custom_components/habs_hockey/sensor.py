@@ -19,6 +19,20 @@ class Sensor(HockeyEntity, SensorEntity):
         )
 
 
+class LiveCounter(HockeyEntity, SensorEntity):
+    # Keep per-second telemetry out of recorder history.
+    _unrecorded_attributes = frozenset({"frames", "sent_ms", "session"})
+
+    @property
+    def extra_state_attributes(self):
+        stream = self.rt.engine.active
+        return stream.live_frames.latest if stream and stream.live_frames else {}
+
+    @property
+    def native_value(self):
+        return "Tracking" if self.extra_state_attributes else "Idle"
+
+
 class Calibration(HockeyEntity, SensorEntity):
     _attr_native_unit_of_measurement = "s"
 
@@ -54,5 +68,5 @@ async def async_setup_entry(hass, entry, add):
                 ("fps", "Scan FPS"),
                 ("test_result", "Replay result"),
             ]
-        ] + [Calibration(entry, "calibration", "Calibration"), Clock(entry, "game_clock", "Game clock")]
+        ] + [LiveCounter(entry, "live_frames", "Live frames"), Calibration(entry, "calibration", "Calibration"), Clock(entry, "game_clock", "Game clock")]
     )

@@ -11,7 +11,7 @@
   "issue_tracker": "https://github.com/tshiip/ha-habs-hockey/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.4.0",
+  "version": "1.5.0",
   "dependencies": [
     "panel_custom"
   ]
