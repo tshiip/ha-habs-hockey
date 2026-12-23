@@ -82,14 +82,15 @@ class Runtime:
             now = time.monotonic()
             display = self.engine.game_clock.display
             pending = crossed is not None and 0 <= now-crossed <= TAP_WINDOW
-            fresh = data["ready"] and history and now-seen <= 1.25
-            if target is not None and (pending or fresh):
+            read = self.engine.game_clock.reading_at
+            current = read(history, now) if data["ready"] else None
+            delay = (data["trigger_ms"] + data["allowance_ms"]) / 1000
+            adjusted = read(history, now-delay)
+            self.clock_data.update(seconds=current, proxy=display(current),
+                                   adjusted=display(adjusted))
+            if target is not None and (pending or current is not None):
                 self.target_key = (s.started, target)
                 self.clock_data["target"] = display(target)
-            if fresh:
-                delay = (data["trigger_ms"] + data["allowance_ms"]) / 1000
-                adjusted = next((v for t,v in reversed(history) if t <= now-delay), None)
-                self.clock_data.update(seconds=history[-1][1], proxy=display(history[-1][1]), adjusted=display(adjusted))
         self.clock_data["last_sync"] = self.last_sync
         async_dispatcher_send(self.hass, DOMAIN)
 

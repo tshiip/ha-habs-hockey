@@ -50,29 +50,46 @@ def display(value):
     return None if value is None else f"{value//60}:{value%60:02d}"
 
 
+FRESH_SECONDS = 1.25
+HISTORY_SECONDS = TAP_WINDOW + 5
+
+
+def reading_at(history, when):
+    """Return the latest confirmed observation at this instant, never across a gap."""
+    for stamp, value in reversed(history):
+        if stamp <= when:
+            return value if when - stamp <= FRESH_SECONDS else None
+    return None
+
+
 class GameClock:
     def __init__(self):
         with np.load(Path(__file__).with_name("clock_digits.npz")) as z:
             self.templates = {k:normalize(z[k]).T for k in z}
-        self.history = deque(maxlen=64)
+        self.history = deque()
         self.value = self.target = self.crossed = None
         self.seen = self.changed = -100
         self.steps = 0
         self.previous = None
+        self.last_frame = -100
 
     def update(self, now, value):
         # Once observed, the TV can still be approaching this timestamp
         # while the upstream broadcast has already cut away or stopped.
         target, crossed = self.target, self.crossed
+        while self.history and now - self.history[0][0] > HISTORY_SECONDS:
+            self.history.popleft()
         self._read(now, value)
         if crossed is not None and now-crossed <= TAP_WINDOW:
             self.target, self.crossed = target, crossed
 
     def _read(self, now, value):
-        if now-self.seen > 1.25:
+        if self.previous is not None and now - self.last_frame > FRESH_SECONDS:
+            self.previous = None
+        self.last_frame = now
+        if now-self.seen > FRESH_SECONDS:
             self.target = self.crossed = self.value = None
             self.steps = 0
-            self.history.clear()
         if value is None or value != self.previous:
             self.previous = value
             self.first = now
@@ -83,12 +100,14 @@ class GameClock:
             else:
                 self.steps = 0
                 self.target = self.crossed = None
-                self.history.clear()
             self.changed = self.first
             self.value = value
+            # Timestamp the first frame of a confirmed pair.
             self.history.append((self.changed, value))
             if value == self.target:
                 self.crossed = self.first
+        # Repeated readings confirm that a stopped clock is still visible.
+        self.history.append((now, value))
         self.seen = now
         if now-self.changed > 1.8:
             self.steps = 0
