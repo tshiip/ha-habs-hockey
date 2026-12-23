@@ -60,6 +60,7 @@ class Runtime:
         self.closed = False
         self.result = "Not run"
         self.status = {}
+        self.calibration = {}
         self.clock_data = {}
         self.last_sync = None
         self.target_key = None
@@ -75,6 +76,10 @@ class Runtime:
         data.pop("last_frame_ms", None)
         data.update(channel=s.name if s else None, **self.engine.settings)
         self.status = data
+        if s and s.timing:
+            self.calibration = s.timing.snapshot()
+        else:
+            self.calibration.pop("target", None)
         self.clock_data = {}
         self.target_key = None
         if s and s.sync and data["scanning"] and data["playback"] == "Streaming":

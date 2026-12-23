@@ -33,5 +33,14 @@ class Sync(HockeyEntity, ButtonEntity):
         rt.configure({"trigger_ms": delay})
 
 
+class Measure(HockeyEntity, ButtonEntity):
+    async def async_press(self):
+        s = self.rt.engine.active
+        target = self.rt.calibration.get("target")
+        if not s or not s.timing or not s.timing.tap(target):
+            raise HomeAssistantError("Wait for the calibration target to appear on the TV.")
+        self.rt.refresh()
+
+
 async def async_setup_entry(hass, entry, add):
-    add([Test(entry, "replay", "Test recorded goal"), Sync(entry, "sync", "Tap to sync")])
+    add([Measure(entry, "measure", "Measure playback"), Test(entry, "replay", "Test recorded goal"), Sync(entry, "sync", "Tap to sync")])

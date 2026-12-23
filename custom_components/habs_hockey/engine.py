@@ -42,6 +42,7 @@ class Stream:
         self.last_out = self.last_frame = self.last_read = self.first_out = None
         self.samples = collections.deque(maxlen=20)
         self.clock = url is None
+        self.timing = calibration.Timing() if self.clock else None
         self.sync = None
         self.video_ms = settings["video_ms"]
         cmd = [
@@ -134,7 +135,7 @@ class Stream:
         self.pipe = os.fdopen(r, "rb")
         if self.clock:
             self.pipe.close()
-            threading.Thread(target=calibration.feed, args=(self.proc,), daemon=True).start()
+            threading.Thread(target=calibration.feed, args=(self.proc, self.timing), daemon=True).start()
 
     def detect(self):
         detector = Banner()
@@ -343,6 +344,8 @@ class Handler(BaseHTTPRequestHandler):
                             )
                     self.wfile.write(data)
                     s.last_out = time.monotonic()
+                    if s.timing:
+                        s.timing.written(data, s.last_out)
                     if s.first_out is None:
                         s.first_out = s.last_out
                     continue

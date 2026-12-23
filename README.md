@@ -81,3 +81,18 @@ playlist URL. This also works with a custom output address. It does not load
 the IPTV source. Opening the clock channel replaces the current stream.
 Compare the TV time with a synchronized UTC clock to estimate local playback
 delay. The generated feed has different encoding and buffering from live IPTV.
+
+### Calibration diagnostics (1.4)
+Open Calibration UTC to start a new session. The calibration sensor reports
+elapsed seconds. Its attributes show generation drift against the 10 fps
+schedule and delivery drift from frame generation to the first HTTP write
+containing its video timestamp, relative to the first ten frames' median.
+Both are milliseconds. A positive value means later than the baseline.
+The output measurement includes the configured video delay and socket writes.
+
+Press Measure playback as the TV first shows the target UTC second. The
+first tap establishes the playback baseline. Later taps show the change in
+time from socket write to tap, including network, player, display, reaction
+and dashboard latency. Total delay measures generation to tap. This is an
+estimate, not direct TiviMate telemetry. A new tune resets all baselines.
+Calibration does not alter trigger settings or send goal events.
