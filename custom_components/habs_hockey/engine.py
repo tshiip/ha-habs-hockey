@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 import numpy as np
 from .detector import Banner
+from . import game_clock
 from .playlist import Catalog
 from .output import origin, route
 
@@ -41,6 +42,7 @@ class Stream:
         self.last_out = self.last_frame = self.last_read = self.first_out = None
         self.samples = collections.deque(maxlen=20)
         self.clock = url is None
+        self.sync = None
         self.video_ms = settings["video_ms"]
         cmd = [
             "ffmpeg",
@@ -109,7 +111,7 @@ class Stream:
                 "-map",
                 "0:v:0",
                 "-vf",
-                "fps=4,crop=iw*0.51:ih*0.18:0:0:exact=1,scale=288:57:flags=area",
+                game_clock.FILTER,
                 "-pix_fmt",
                 "bgr24",
                 "-threads",
@@ -135,17 +137,29 @@ class Stream:
 
     def detect(self):
         detector = Banner()
-        size = 288 * 57 * 3
+        size = 288 * 93 * 3
+        clock = game_clock.GameClock()
         with self.pipe:
             while True:
                 frame = self.pipe.read(size)
+                while frame and len(frame) < size:
+                    part = self.pipe.read(size-len(frame))
+                    if not part:
+                        return
+                    frame += part
                 if len(frame) != size:
                     return
                 if active is not self:
                     return
-                tile = np.frombuffer(frame, np.uint8).reshape(57, 288, 3)
+                image = np.frombuffer(frame, np.uint8).reshape(93, 288, 3)
+                tile = image[:57]
 
-                rd, kind = detector.update(time.monotonic(), tile)
+                now = time.monotonic()
+                rd, kind = detector.update(now, tile)
+                if not self.test:
+                    value = game_clock.read(image[57:], rd[0], clock.templates) if rd else None
+                    clock.update(now, value)
+                    self.sync = (clock.seen, clock.target, clock.crossed, tuple(clock.history))
                 with lock:
                     if active is not self:
                         return
@@ -364,7 +378,7 @@ def start(cfg, source, callback):
     output_alias = cfg.get("output_alias")
     notify = callback
     settings = dict(
-        video_ms=cfg["video_ms"], trigger_ms=cfg["trigger_ms"], enabled=cfg["enabled"]
+        allowance_ms=cfg.get("allowance_ms", 2000), video_ms=cfg["video_ms"], trigger_ms=cfg["trigger_ms"], enabled=cfg["enabled"]
     )
     catalog = Catalog(source, cfg.get("playlist_url"))
     base = cfg["public_url"].rstrip("/")

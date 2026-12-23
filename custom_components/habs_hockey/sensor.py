@@ -19,6 +19,18 @@ class Sensor(HockeyEntity, SensorEntity):
         )
 
 
+class Clock(HockeyEntity, SensorEntity):
+    _attr_native_unit_of_measurement = "s"
+
+    @property
+    def native_value(self):
+        return self.rt.clock_data.get("seconds")
+
+    @property
+    def extra_state_attributes(self):
+        return self.rt.clock_data
+
+
 async def async_setup_entry(hass, entry, add):
     add(
         [
@@ -30,5 +42,5 @@ async def async_setup_entry(hass, entry, add):
                 ("fps", "Scan FPS"),
                 ("test_result", "Replay result"),
             ]
-        ]
+        ] + [Clock(entry, "game_clock", "Game clock")]
     )

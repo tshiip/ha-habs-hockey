@@ -91,7 +91,7 @@ class Options(config_entries.OptionsFlow):
             if rt and not rt.closed:
                 rt.engine.settings.update(user_input)
                 rt.refresh()
-            return self.async_create_entry(title="", data=user_input)
+            return self.async_create_entry(title="", data={**self.config_entry.options, **user_input})
         cfg = {**DEFAULTS, **self.config_entry.options}
         return self.async_show_form(
             step_id="init",

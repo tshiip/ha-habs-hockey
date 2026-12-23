@@ -21,5 +21,6 @@ async def async_setup_entry(hass, entry, add):
         [
             Delay(entry, "video_ms", "Video delay"),
             Delay(entry, "trigger_ms", "Trigger delay"),
+            Delay(entry, "allowance_ms", "Sync allowance"),
         ]
     )

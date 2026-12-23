@@ -52,3 +52,24 @@ The saved custom source and filters live in /config/habs_hockey/playlist-manager
 Open **Habs Playlists → Output M3U URL**. Enter a name or nested path such as `living-room/my-private-name.m3u`, or generate a random path. The host and published port stay fixed. Save URL makes this the link returned by Copy TiviMate link and Get playlist. The original link continues to work. Use original followed by Save URL disables the custom address. Changing or disabling the custom address retires the previous custom channel links. Update the player's playlist address and refresh it after a change.
 
 Treat the address as a password. A short or predictable name makes the playlist easier to guess. Use Generate on a trusted network. Only one custom address can be active at a time.
+
+### Live clock and tap to sync (1.3)
+
+During uninterrupted play, watch the target in the game clock sensor's
+`target` attribute. Press **Tap to sync** once when the TV countdown first
+shows that time. The target is set seven game seconds ahead. Pauses, missing
+digits, stream changes and jumps can cancel it. Wait for a fresh target.
+Use regular minutes, outside the last minute. TSN stacked, TSN horizontal
+and Sportsnet are supported on matching feeds. Prime Video is unverified.
+
+The sensor reports remaining seconds with formatted `proxy`, `adjusted`,
+`target` and `last_sync` attributes. Adjusted shows the historical clock at
+the combined trigger delay and sync allowance. The tap measures elapsed
+time since the proxy saw the target, including your reaction time. It
+sets trigger delay to the gap minus the allowance (initial estimate 2000 ms
+for broadcast animation and speaker startup), with a floor of zero. If a
+previous celebration was perfectly timed, use its measured gap minus its
+trigger delay as the allowance. Values above 5000 ms are rejected.
+Trigger delay persists across channels and restarts. Adjust it manually
+for the next goal or re-sync after buffering. The video delay is already
+included in the observed gap. No clock reading is required to detect goals.

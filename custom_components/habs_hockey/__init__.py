@@ -14,7 +14,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 DOMAIN = "habs_hockey"
 PLATFORMS = ["sensor", "binary_sensor", "switch", "number", "button", "event"]
-DEFAULTS = dict(enabled=False, video_ms=1000, trigger_ms=0)
+DEFAULTS = dict(allowance_ms=2000, enabled=False, video_ms=1000, trigger_ms=0)
 delay = vol.All(vol.Coerce(int), vol.Range(min=0, max=5000))
 FIELDS = {
     vol.Optional("enabled"): cv.boolean,
@@ -57,6 +57,9 @@ class Runtime:
         self.closed = False
         self.result = "Not run"
         self.status = {}
+        self.clock_data = {}
+        self.last_sync = None
+        self.target_key = None
         self.path = Path(hass.config.path(DOMAIN, "goal.mp4"))
 
     @callback
@@ -69,6 +72,20 @@ class Runtime:
         data.pop("last_frame_ms", None)
         data.update(channel=s.name if s else None, **self.engine.settings)
         self.status = data
+        self.clock_data = {}
+        self.target_key = None
+        if s and s.sync and data["ready"]:
+            seen, target, crossed, history = s.sync
+            now = time.monotonic()
+            if history and now-seen <= 1.25:
+                display = self.engine.game_clock.display
+                delay = (data["trigger_ms"] + data["allowance_ms"]) / 1000
+                adjusted = next((v for t,v in reversed(history) if t <= now-delay), None)
+                self.clock_data = dict(seconds=history[-1][1], proxy=display(history[-1][1]), adjusted=display(adjusted),
+                                       target=display(target))
+                if target is not None:
+                    self.target_key = (s.started, target)
+        self.clock_data["last_sync"] = self.last_sync
         async_dispatcher_send(self.hass, DOMAIN)
 
     @callback
