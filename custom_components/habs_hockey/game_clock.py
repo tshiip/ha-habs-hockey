@@ -46,6 +46,17 @@ def read(strip, layout, templates):
     return None
 
 
+def read_any(strip, templates, preferred=None):
+    """Use a known badge layout when available, otherwise require agreement."""
+    if preferred in WINDOWS:
+        value = read(strip, preferred, templates)
+        if value is not None:
+            return value
+    candidates = {read(strip, name, templates) for name in WINDOWS if name != preferred}
+    candidates.discard(None)
+    return candidates.pop() if len(candidates) == 1 else None
+
+
 def display(value):
     return None if value is None else f"{value//60}:{value%60:02d}"
 

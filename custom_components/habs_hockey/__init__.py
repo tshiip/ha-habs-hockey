@@ -88,7 +88,7 @@ class Runtime:
             display = self.engine.game_clock.display
             pending = crossed is not None and 0 <= now-crossed <= TAP_WINDOW
             read = self.engine.game_clock.reading_at
-            current = read(history, now) if data["ready"] else None
+            current = read(history, now)
             delay = (data["trigger_ms"] + data["allowance_ms"]) / 1000
             adjusted = read(history, now-delay)
             self.clock_data.update(seconds=current, proxy=display(current),
@@ -96,6 +96,8 @@ class Runtime:
             if target is not None and (pending or current is not None):
                 self.target_key = (s.started, target)
                 self.clock_data["target"] = display(target)
+        if s and s.comparison:
+            self.clock_data["comparison"] = s.comparison
         self.clock_data["last_sync"] = self.last_sync
         async_dispatcher_send(self.hass, DOMAIN)
 

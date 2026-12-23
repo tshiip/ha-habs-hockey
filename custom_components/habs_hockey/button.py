@@ -29,6 +29,11 @@ class Sync(HockeyEntity, ButtonEntity):
         if delay > MAX_TRIGGER_MS:
             raise HomeAssistantError("Delay exceeds 30 seconds. Reload the TV channel and retry.")
         self._used = crossed
+        if self.key == "compare":
+            s.comparison = dict(delay_ms=delay, gap_ms=gap, target=rt.engine.game_clock.display(target),
+                                session=str(s.live_frames.session), measured_ms=time.time_ns() // 1000000)
+            rt.refresh()
+            return
         rt.last_sync = f"TV gap {gap} ms · trigger {delay} ms"
         rt.configure({"trigger_ms": delay})
 
@@ -43,4 +48,4 @@ class Measure(HockeyEntity, ButtonEntity):
 
 
 async def async_setup_entry(hass, entry, add):
-    add([Measure(entry, "measure", "Measure playback"), Test(entry, "replay", "Test recorded goal"), Sync(entry, "sync", "Tap to sync")])
+    add([Sync(entry, "compare", "Compare TV delay"), Measure(entry, "measure", "Measure playback"), Test(entry, "replay", "Test recorded goal"), Sync(entry, "sync", "Tap to sync")])

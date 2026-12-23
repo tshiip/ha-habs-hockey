@@ -45,6 +45,7 @@ class Stream:
         self.clock = url is None
         self.timing = calibration.Timing() if self.clock else None
         self.sync = None
+        self.comparison = None
         self.video_ms = settings["video_ms"]
         cmd = [
             "ffmpeg",
@@ -161,7 +162,7 @@ class Stream:
                 now = time.monotonic()
                 rd, kind = detector.update(now, tile)
                 if not self.test:
-                    value = game_clock.read(image[57:], rd[0], clock.templates) if rd else None
+                    value = game_clock.read_any(image[57:], clock.templates, rd[0] if rd else None)
                     clock.update(now, value)
                     self.sync = (clock.seen, clock.target, clock.crossed, tuple(clock.history))
                 with lock:

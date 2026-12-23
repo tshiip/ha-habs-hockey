@@ -59,7 +59,10 @@ During uninterrupted play, watch the target in the game clock sensor's
 `target` attribute. Press **Tap to sync** once when the TV countdown first
 shows that time. The target is set seven game seconds ahead. Pauses, missing
 digits, stream changes and jumps can cancel it. Wait for a fresh target.
-Use regular minutes, outside the last minute. TSN stacked, TSN horizontal
+Use **Compare TV delay** instead to record a measurement in the game clock
+sensor's `comparison` attribute without changing the trigger delay.
+The clock works independently of team recognition. Goal detection still
+requires Montréal. Use regular minutes, outside the last minute. TSN stacked, TSN horizontal
 and Sportsnet are supported on matching feeds. Prime Video is unverified.
 
 The sensor reports remaining seconds with formatted `proxy`, `adjusted`,
