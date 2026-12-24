@@ -57,6 +57,19 @@ class Clock(HockeyEntity, SensorEntity):
         return self.rt.clock_data
 
 
+class TvStatus(HockeyEntity, SensorEntity):
+    _attr_icon = "mdi:television-play"
+    _unrecorded_attributes = frozenset({"time", "frames"})
+
+    @property
+    def native_value(self):
+        return self.rt.tv.state
+
+    @property
+    def extra_state_attributes(self):
+        return dict(self.rt.tv.health)
+
+
 async def async_setup_entry(hass, entry, add):
     add(
         [
@@ -68,5 +81,5 @@ async def async_setup_entry(hass, entry, add):
                 ("fps", "Scan FPS"),
                 ("test_result", "Replay result"),
             ]
-        ] + [LiveCounter(entry, "live_frames", "Live frames"), Calibration(entry, "calibration", "Calibration"), Clock(entry, "game_clock", "Game clock")]
+        ] + [TvStatus(entry, "tv_status", "GoalSync TV"), LiveCounter(entry, "live_frames", "Live frames"), Calibration(entry, "calibration", "Calibration"), Clock(entry, "game_clock", "Game clock")]
     )

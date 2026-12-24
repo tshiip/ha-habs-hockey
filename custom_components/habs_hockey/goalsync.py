@@ -17,6 +17,8 @@ class GoalSync:
         self.rt = runtime
         self.key = None
         self.seen = {}
+        self.health = {}
+        self.received = float("-inf")
         self.last = float("-inf")
 
     @property
@@ -54,9 +56,44 @@ class GoalSync:
             )
         return {"url": origin.rstrip("/") + "/api/webhook/" + self.key}
 
+    @property
+    def state(self):
+        if time.monotonic() - self.received > 50:
+            return "Offline"
+        return self.health["state"]
+
+    def heartbeat(self, body):
+        if set(body) != {"kind", "state", "armed", "fps10", "sn", "tsn",
+                         "frames", "history", "time", "retries"}:
+            return "invalid"
+        if body["state"] not in ("Scanning", "Waiting", "Stopped", "Permission", "Stalled"):
+            return "invalid"
+        if type(body["armed"]) is not bool:
+            return "invalid"
+        for field in ("fps10", "sn", "tsn", "frames", "time", "retries"):
+            if type(body[field]) is not int or not 0 <= body[field] < 10**11:
+                return "invalid"
+        if abs(int(time.time()) - body["time"]) > 45:
+            return "expired"
+        history = body["history"]
+        if not isinstance(history, list) or len(history) > 5:
+            return "invalid"
+        if any(not isinstance(row, str) or not re.fullmatch(
+            r"[0-9]{2}:[0-9]{2}:[0-9]{2} (SN|TSN) ([0-9]{1,2}|100)% (LIVE|TEST)", row
+        ) for row in history):
+            return "invalid"
+        self.received = time.monotonic()
+        self.health = {k: v for k, v in body.items() if k not in ("kind", "fps10")}
+        self.health["fps"] = body["fps10"] / 10
+        if not self.selected:
+            return "tv_disabled"
+        return "ready" if self.rt.engine.settings["enabled"] else "events_off"
+
     def accept(self, body):
         if not isinstance(body, dict):
             return "invalid"
+        if body.get("kind") == "health":
+            return self.heartbeat(body)
         if body == {"kind": "check"}:
             return "connected"
         if body == {"kind": "ready"}:
