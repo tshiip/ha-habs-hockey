@@ -1,5 +1,6 @@
 from homeassistant.components.sensor import SensorEntity
 from .entity import HockeyEntity
+from .review import GameReview
 
 
 class Sensor(HockeyEntity, SensorEntity):
@@ -71,6 +72,7 @@ class TvStatus(HockeyEntity, SensorEntity):
 
 
 async def async_setup_entry(hass, entry, add):
+    tv = TvStatus(entry, "tv_status", "GoalSync TV")
     add(
         [
             Sensor(entry, k, n)
@@ -81,5 +83,5 @@ async def async_setup_entry(hass, entry, add):
                 ("fps", "Scan FPS"),
                 ("test_result", "Replay result"),
             ]
-        ] + [TvStatus(entry, "tv_status", "GoalSync TV"), LiveCounter(entry, "live_frames", "Live frames"), Calibration(entry, "calibration", "Calibration"), Clock(entry, "game_clock", "Game clock")]
+        ] + [tv, GameReview(entry, tv.device_info), LiveCounter(entry, "live_frames", "Live frames"), Calibration(entry, "calibration", "Calibration"), Clock(entry, "game_clock", "Game clock")]
     )

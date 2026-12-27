@@ -1,5 +1,6 @@
 """Local GoalSync TV receiver. All state changes run on HA's event loop."""
 
+from collections import deque
 import json
 import re
 import secrets
@@ -17,6 +18,8 @@ class GoalSync:
         self.rt = runtime
         self.key = None
         self.seen = {}
+        self.reports = deque(maxlen=1800)
+        self.events = deque(maxlen=100)
         self.health = {}
         self.received = float("-inf")
         self.last = float("-inf")
@@ -63,7 +66,28 @@ class GoalSync:
         return self.health["state"]
 
     def heartbeat(self, body):
-        if set(body) != {"kind", "state", "armed", "fps10", "sn", "tsn",
+        extra = {"channel", "network", "video", "gap_ms", "target_ms", "sn_ms", "tsn_ms"}
+        if "render10" in body:
+            if "channel" not in body or type(body["render10"]) is not int or not 0 <= body["render10"] <= 2400:
+                return "invalid"
+            extra.add("render10")
+        if "channel" in body:
+            if not extra <= body.keys() or not isinstance(body["channel"], str) or not re.fullmatch(
+                    r"[A-Za-z0-9 .()_-]{1,40}", body["channel"]):
+                return "invalid"
+            if not isinstance(body["video"], str) or not re.fullmatch(r"[A-Za-z0-9 .-]{0,48}", body["video"]):
+                return "invalid"
+            if body["network"] not in ("Sportsnet", "TSN", "Unknown"):
+                return "invalid"
+            for key in ("gap_ms", "target_ms", "sn_ms", "tsn_ms"):
+                value = body[key]
+                if type(value) is not int or abs(value) > 86400000:
+                    return "invalid"
+                if key in ("sn_ms", "tsn_ms") and value not in range(-1000, 1001, 250):
+                    return "invalid"
+        else:
+            extra = set()
+        if set(body) != extra | {"kind", "state", "armed", "fps10", "sn", "tsn",
                          "frames", "history", "time", "retries"}:
             return "invalid"
         if body["state"] not in ("Scanning", "Waiting", "Stopped", "Permission", "Stalled"):
@@ -85,6 +109,9 @@ class GoalSync:
         self.received = time.monotonic()
         self.health = {k: v for k, v in body.items() if k not in ("kind", "fps10")}
         self.health["fps"] = body["fps10"] / 10
+        self.reports.append((time.time(), body["armed"] and body["state"] == "Scanning"
+                             and self.selected and self.rt.engine.settings["enabled"],
+                             body["sn"] + body["tsn"]))
         if not self.selected:
             return "tv_disabled"
         return "ready" if self.rt.engine.settings["enabled"] else "events_off"
@@ -124,6 +151,7 @@ class GoalSync:
         self.last = now
         channel = "Sportsnet" if layout == "sn" else "TSN"
         self.rt.goal(f"GoalSync TV · {channel}", layout, tv=True)
+        self.events.append(time.time())
         return "accepted"
 
     async def receive(self, hass, key, request):
@@ -138,4 +166,13 @@ class GoalSync:
         if self.rt.closed or key != self.key:
             return web.json_response({"goalsync": "offline"}, status=503)
         result = self.accept(body)
-        return web.json_response({"goalsync": result}, status=400 if result == "invalid" else 200)
+        reply = {"goalsync": result}
+        if result in ("ready", "connected"):
+            reply["iptv"] = 1
+            for name in ("sportsnet", "tsn"):
+                state = hass.states.get("input_number.goalsync_" + name + "_offset")
+                if state and state.state in {str(n) for n in range(-1000, 1001, 250)} | {
+                        str(float(n)) for n in range(-1000, 1001, 250)}:
+                    reply[name] = int(float(state.state))
+                    reply[name + "_rev"] = int(state.last_changed.timestamp() * 1000)
+        return web.json_response(reply, status=400 if result == "invalid" else 200)
